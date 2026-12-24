@@ -31,7 +31,7 @@
             return $stmt->fetchAll(PDO::FETCH_COLUMN);
         }
         public function findByEmail($email, $lang) {
-            $stmt = $this->db->prepare('SELECT member_id FROM wp_members WHERE email = ? LIMIT 1');
+            $stmt = $this->db->prepare('SELECT member_id FROM wp_members WHERE email = ? AND status != "deleted" LIMIT 1');
             $stmt->execute([$email]);
             $user = $stmt->fetch();
             if (!$user) {
@@ -100,7 +100,7 @@
                 $email = $resetRequest['email'];
                 $hashedPassword = encryptToken($new_password);
                 $this->db->beginTransaction();
-                $updateUser = $this->db->prepare("UPDATE wp_members SET password_hash = ? WHERE email = ?");
+                $updateUser = $this->db->prepare("UPDATE wp_members SET password_hash = ? WHERE email = ? AND status != 'deleted'");
                 $updateUser->execute([$hashedPassword, $email]);
                 $disableToken = $this->db->prepare("UPDATE wp_password_resets SET is_valid = 0 WHERE token = ?");
                 $disableToken->execute([$token]);
@@ -147,7 +147,7 @@
             }
         }
         public function saveRequest($request_email, $request_remark, $visitorId) {
-            $stmt = $this->db->prepare('SELECT member_id FROM wp_members WHERE email = ? OR username = ? LIMIT 1');
+            $stmt = $this->db->prepare('SELECT member_id FROM wp_members WHERE (email = ? OR username = ?) AND status != "deleted" LIMIT 1');
             $stmt->execute([$request_email, $request_email]); 
             $user = $stmt->fetch();
             if (!$user) {

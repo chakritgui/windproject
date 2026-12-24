@@ -5,6 +5,15 @@
     }
     ini_set('session.cookie_samesite', 'Lax');
     session_start();
+    // exception ที่ไม่ได้ดักไว้: เก็บรายละเอียดลง log ไม่ส่ง SQL/โครงสร้าง DB ให้ผู้ใช้
+    set_exception_handler(function ($e) {
+        error_log((string) $e);
+        if (!headers_sent()) {
+            http_response_code(500);
+            header('Content-Type: application/json; charset=utf-8');
+        }
+        echo json_encode(['status' => false, 'message' => 'เกิดข้อผิดพลาดในระบบ กรุณาลองใหม่อีกครั้ง'], JSON_UNESCAPED_UNICODE);
+    });
     require_once __DIR__ . '/vendor/autoload.php';
     $dotenv = Dotenv\Dotenv::createImmutable(__DIR__);
     $dotenv->load();

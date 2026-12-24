@@ -188,19 +188,17 @@ class MemberController extends BaseController {
         $this->json(['status' => $result]);
     }
     public function save() {
-        $data = [
-            'member_id' => intval($_POST['member_id'] ?? 0),
-            'username' => $_POST['username'] ?? '',
-            'first_name' => $_POST['first_name'] ?? '',
-            'last_name' => $_POST['last_name'] ?? '',
-            'email' => $_POST['email'] ?? '',
-            'phone' => $_POST['phone'] ?? '',
-            'role' => $_POST['role'] ?? '',
-            'privileges' => $_POST['privileges'] ?? '',
-            'status' => $_POST['status'] ?? '',
-            'password' => $_POST['password'] ?? ''
-        ];
-        $this->json($this->model->save($data));
+        $data = [];
+        foreach (['member_id', 'username', 'first_name', 'last_name', 'email', 'phone', 'role', 'privileges', 'status', 'password'] as $field) {
+            $value = $_POST[$field] ?? '';
+            $data[$field] = is_string($value) ? trim($value) : '';
+        }
+        $result = $this->model->save($data);
+        if (!$result['status']) {
+            http_response_code($result['code']);
+            unset($result['code']);
+        }
+        $this->json($result);
     }
     public function checkemail() {
         $email = $_POST['email'] ?? '';

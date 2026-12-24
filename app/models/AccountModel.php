@@ -46,7 +46,7 @@ class AccountModel {
         $dbField = $mapping[$field];
         try {
             if (in_array($field, ['email', 'username'])) {
-                $checkStmt = $this->db->prepare("SELECT COUNT(*) FROM wp_members WHERE $dbField = ? AND member_id != ?");
+                $checkStmt = $this->db->prepare("SELECT COUNT(*) FROM wp_members WHERE $dbField = ? AND member_id != ? AND status != 'deleted'");
                 $checkStmt->execute([$value, $member_id]);
                 if ($checkStmt->fetchColumn() > 0) {
                     return [

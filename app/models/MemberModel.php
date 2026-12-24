@@ -456,22 +456,13 @@ class MemberModel {
         }
     }
     public function save($data) {
-        $member_id = $data['member_id'] ?? null;
-        $first_name = $data['first_name'] ?? '';
-        $last_name = $data['last_name'] ?? '';
-        $email = $data['email'] ?? '';
-        $phone = $data['phone'] ?? '';
-        $role = $data['role'] ?? '';
-        $privileges = $data['privileges'] ?? '';
-        $status = $data['status'] ?? 'inactive';
-        $username  = $data['username'] ?? '';
-        $password  = $data['password'] ?? '';
-        $password_hash = '';
-        if($password) {
-            $password_hash = encryptToken($password);
-        }
-        $pdo = $this->db;
+        $member_id = (int)($data['member_id'] ?? 0);
         try {
+            $error = $this->validateMember($data, $member_id);
+            if ($error) {
+                return $error;
+            }
+            $pdo = $this->db;
             if ($member_id) {
                 $sql = "UPDATE wp_members SET 
                             first_name = :first_name, 
@@ -488,7 +479,7 @@ class MemberModel {
                             lock_until = null
                         WHERE member_id = :member_id";
                 $stmt = $pdo->prepare($sql);
-                $stmt->bindValue(':member_id', (int)$member_id, PDO::PARAM_INT);
+                $stmt->bindValue(':member_id', $member_id, PDO::PARAM_INT);
             } else {
                 $sql = "INSERT INTO wp_members (
                             first_name, last_name, email, phone, role, status, 
@@ -499,32 +490,94 @@ class MemberModel {
                         )";
                 $stmt = $pdo->prepare($sql);
             }
-            $stmt->bindValue(':first_name', $first_name);
-            $stmt->bindValue(':last_name', $last_name);
-            $stmt->bindValue(':email', $email);
-            $stmt->bindValue(':phone', $phone);
-            $stmt->bindValue(':role', $role);
-            $stmt->bindValue(':status', $status);
-            $stmt->bindValue(':username', $username);
-            $stmt->bindValue(':password_hash', $password_hash);
-            $stmt->bindValue(':privileges', $privileges);
-            if ($stmt->execute()) {
-                return [
-                    'status' => true,
-                    'member_id' => $member_id ?: $pdo->lastInsertId()
-                ];
-            } else {
-                return [
-                    'status' => false,
-                    'message' => 'Failed to execute query.'
-                ];
+            // สิทธิ์ใช้กับ role "user" เท่านั้น role อื่นต้องบันทึกเป็น NULL (ห้ามส่ง '' ลงคอลัมน์ตัวเลข)
+            $privileges = $data['role'] === 'user' ? (int)$data['privileges'] : null;
+            $stmt->bindValue(':privileges', $privileges, $privileges === null ? PDO::PARAM_NULL : PDO::PARAM_INT);
+            foreach (['first_name', 'last_name', 'email', 'phone', 'role', 'status', 'username'] as $field) {
+                $stmt->bindValue(':' . $field, $data[$field]);
             }
-        } catch (PDOException $e) {
+            $stmt->bindValue(':password_hash', encryptToken($data['password']));
+            $stmt->execute();
             return [
-                'status' => false,
-                'message' => $e->getMessage()
+                'status' => true,
+                'member_id' => $member_id ?: $pdo->lastInsertId()
             ];
+        } catch (PDOException $e) {
+            error_log('MemberModel::save: ' . $e->getMessage());
+            // 1062 = ชน unique index (มีอยู่ตัวเดียวคือ username)
+            if (($e->errorInfo[1] ?? null) === 1062) {
+                return $this->fail(409, 'ชื่อผู้ใช้งานนี้มีผู้ใช้งานแล้ว');
+            }
+            return $this->fail(500, 'ระบบไม่สามารถบันทึกข้อมูลได้ กรุณาลองใหม่อีกครั้ง หรือติดต่อผู้ดูแลระบบ');
         }
+    }
+    private function validateMember($data, $member_id) {
+        if ($member_id) {
+            $stmt = $this->db->prepare("SELECT COUNT(*) FROM wp_members WHERE member_id = ? AND status != 'deleted'");
+            $stmt->execute([$member_id]);
+            if (!$stmt->fetchColumn()) {
+                return $this->fail(404, 'ไม่พบผู้ใช้งานนี้ หรือถูกลบไปแล้ว');
+            }
+        }
+        $required = ['role' => 'บทบาท', 'status' => 'สถานะ', 'username' => 'ชื่อผู้ใช้งาน', 'password' => 'รหัสผ่าน'];
+        $missing = [];
+        foreach ($required as $field => $label) {
+            if ($data[$field] === '') {
+                $missing[] = $label;
+            }
+        }
+        if ($data['role'] === 'user' && $data['privileges'] === '') {
+            $missing[] = 'สิทธิ์ผู้ใช้งาน';
+        }
+        if ($missing) {
+            return $this->fail(422, 'กรุณากรอกข้อมูลให้ครบ: ' . implode(', ', $missing));
+        }
+        if (!in_array($data['role'], ['user', 'admin', 'administrator'], true)) {
+            return $this->fail(422, 'บทบาทไม่ถูกต้อง');
+        }
+        if (!in_array($data['status'], ['active', 'inactive', 'banned'], true)) {
+            return $this->fail(422, 'สถานะไม่ถูกต้อง');
+        }
+        if (!preg_match('/^[A-Za-z0-9]{5,10}$/D', $data['username'])) {
+            return $this->fail(422, 'ชื่อผู้ใช้งานต้องเป็นตัวอักษรภาษาอังกฤษหรือตัวเลข 5-10 ตัว');
+        }
+        if (!preg_match('/^(?=.*[A-Z])[A-Za-z0-9]{5,10}$/D', $data['password'])) {
+            return $this->fail(422, 'รหัสผ่านต้องเป็นตัวอักษรภาษาอังกฤษหรือตัวเลข 5-10 ตัว และมีตัวพิมพ์ใหญ่อย่างน้อย 1 ตัว');
+        }
+        $maxLength = ['first_name' => [150, 'ชื่อ'], 'last_name' => [150, 'นามสกุล'], 'email' => [200, 'อีเมล'], 'phone' => [20, 'เบอร์โทร']];
+        foreach ($maxLength as $field => [$max, $label]) {
+            if (mb_strlen($data[$field], 'UTF-8') > $max) {
+                return $this->fail(422, "{$label}ยาวเกิน {$max} ตัวอักษร");
+            }
+            // ตารางเป็น charset utf8 (3 byte) เก็บอีโมจิไม่ได้
+            if (preg_match('/[\x{10000}-\x{10FFFF}]/u', $data[$field])) {
+                return $this->fail(422, "{$label}มีอักขระที่ระบบไม่รองรับ เช่น อีโมจิ");
+            }
+        }
+        if ($data['email'] !== '' && !filter_var($data['email'], FILTER_VALIDATE_EMAIL)) {
+            return $this->fail(422, 'รูปแบบอีเมลไม่ถูกต้อง');
+        }
+        if ($data['role'] === 'user') {
+            $found = false;
+            if (ctype_digit($data['privileges'])) {
+                $stmt = $this->db->prepare("SELECT COUNT(*) FROM wp_members_privileges WHERE privileges_id = ? AND status != 'deleted'");
+                $stmt->execute([(int)$data['privileges']]);
+                $found = (bool)$stmt->fetchColumn();
+            }
+            if (!$found) {
+                return $this->fail(422, 'สิทธิ์ผู้ใช้งานที่เลือกไม่มีอยู่หรือถูกลบแล้ว กรุณาเลือกใหม่');
+            }
+        }
+        if ($this->checkUsernameExists($data['username'], $member_id)) {
+            return $this->fail(409, 'ชื่อผู้ใช้งานนี้มีผู้ใช้งานแล้ว');
+        }
+        if ($data['email'] !== '' && $this->checkEmailExists($data['email'], $member_id)) {
+            return $this->fail(409, 'อีเมลนี้มีผู้ใช้งานแล้ว');
+        }
+        return null;
+    }
+    private function fail($code, $message) {
+        return ['status' => false, 'code' => $code, 'message' => $message];
     }
     public function checkEmailExists($email, $exclude_member_id = null) {
         $pdo = $this->db;

@@ -466,7 +466,8 @@ $(document).on('blur', '#email', function () {
 $(document).on('blur', '#username_', function () {
     checkUsernameUnique();
 });
-function checkUsernameUnique(username) {
+function checkUsernameUnique() {
+    let username = $('#username_').val().trim();
     if (username === '') {
         $('#username_').removeClass('is-invalid');
         return;
@@ -560,7 +561,7 @@ function saveMember() {
             let msg = langData['cannot_save'];
             try {
                 let res = JSON.parse(xhr.responseText);
-                if (res.message) msg += ": " + res.message;
+                if (res.message) msg = res.message;
             } catch (e) {}
             showError(msg);
         },

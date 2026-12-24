@@ -12,7 +12,10 @@
                 ]);
                 $this->pdo->exec("SET time_zone = '+00:00'");
             } catch (PDOException $e) {
-                die('DB Connection failed: ' . $e->getMessage());
+                error_log('DB Connection failed: ' . $e->getMessage());
+                http_response_code(500);
+                header('Content-Type: application/json; charset=utf-8');
+                die(json_encode(['status' => false, 'message' => 'ไม่สามารถเชื่อมต่อฐานข้อมูลได้ กรุณาลองใหม่อีกครั้ง'], JSON_UNESCAPED_UNICODE));
             }
         }
         public static function getInstance() {
